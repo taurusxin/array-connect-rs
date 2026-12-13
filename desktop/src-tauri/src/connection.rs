@@ -641,10 +641,14 @@ impl PasswordProvider for DesktopPassword {
                 parameters = owner.otp_parameters(&self.profile) => parameters.map_err(VpnError::Config)?,
             };
             let offset = parameters.time_offset_seconds.unwrap_or(0);
-            let time = totp::adjusted_time(now_ms(), offset).map_err(VpnError::Config)?;
-            let remaining = parameters.period - (time % parameters.period);
-            if remaining <= 2.min(parameters.period / 4) {
-                tokio::select! { _ = challenge.cancellation.cancelled() => return Err(VpnError::Cancelled), _ = tokio::time::sleep(Duration::from_secs(remaining)) => {} }
+            let delay_ms = totp::generation_delay_ms(now_ms(), offset, parameters.period)
+                .map_err(VpnError::Config)?;
+            if delay_ms > 0 {
+                tracing::debug!(delay_ms, "waiting for stable OTP window");
+                tokio::select! {
+                    _ = challenge.cancellation.cancelled() => return Err(VpnError::Cancelled),
+                    _ = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+                }
             }
             totp::code(
                 seed.expose_secret(),

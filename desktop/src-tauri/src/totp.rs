@@ -2,6 +2,9 @@ use data_encoding::BASE32_NOPAD;
 use hmac::{Hmac, Mac};
 use zeroize::Zeroizing;
 
+mod timing;
+pub use timing::{adjusted_time, generation_delay_ms};
+
 pub fn normalize(value: &str) -> Result<Zeroizing<String>, String> {
     let normalized = Zeroizing::new(
         value
@@ -46,13 +49,6 @@ pub fn code(secret: &str, period: u64, timestamp: u64) -> Result<Zeroizing<Strin
     let value =
         u32::from_be_bytes(hash[offset..offset + 4].try_into().expect("HMAC offset")) & 0x7fffffff;
     Ok(Zeroizing::new(format!("{:06}", value % 1_000_000)))
-}
-
-pub fn adjusted_time(now_ms: u64, offset: i64) -> Result<u64, String> {
-    let now = i64::try_from(now_ms / 1000).map_err(|_| "本机时间无效")?;
-    now.checked_add(offset)
-        .and_then(|time| u64::try_from(time).ok())
-        .ok_or_else(|| "网关校时结果无效".into())
 }
 
 fn provisioning_uri(
